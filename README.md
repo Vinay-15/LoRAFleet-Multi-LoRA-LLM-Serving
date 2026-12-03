@@ -1,0 +1,107 @@
+# LoRAFleet: Multi-LoRA LLM Serving at Data-Center Scale
+
+CSCI 5253 project. LoRAFleet serves many LoRA adapters of one base model (Qwen2.5-1.5B-Instruct) from shared vLLM replicas, places an adapter-aware router in front of them, and measures throughput and latency as the number of adapters grows.
+
+```
+tracegen ──▶ Kafka trace.<id> ──▶ client ──▶ router ──▶ vLLM replica 0 / 1 (LoRA on)
+   (seeded,      (replayed from     (streams,    │  ▲
+    Poisson,      offset 0 for       measures     ▼  │ Redis: adapter registry, shadow LRU
+    uniform/zipf) every run)         TTFT/E2E)       │ of GPU slots, in-flight, live counters
+                                        │
+                                        ▼
+                     Kafka results ──▶ sink ──▶ Parquet ──▶ Spark ──▶ summary.csv + charts
+   scraper: vLLM /metrics + nvidia-smi every 1 s ──▶ Parquet ─┘
+```
+
+| Component | Technology | Where in the repo |
+|---|---|---|
+| Serving | vLLM with `--enable-lora`, Apptainer `--nv` | `slurm/common.sh: start_vllm` |
+| Adapters | PEFT LoRA rank 16 (100 random + 3 trained) | `adapters/` |
+| Router | FastAPI, policies `aware`, `round_robin`, `random` | `lorafleet/router.py` |
+| Registry and live metrics | Redis | router + client |
+| Request and result streams | Kafka (KRaft, single broker) | `lorafleet/bus.py`, `tracegen.py`, `client.py`, `sink.py` |
+| Analysis | PySpark | `lorafleet/analysis/spark_metrics.py`, `charts.py` |
+| Packaging | Docker image → Apptainer `.sif` | `docker/Dockerfile`, `scripts/setup_alpine.sh` |
+| Orchestration | Slurm on Alpine; Kubernetes (minikube) for the CPU demo | `slurm/`, `k8s/` |
+
+## Experiments
+
+| Exp | Question | Script | Varies |
+|---|---|---|---|
+| E1 | RQ1/H1: adapter scaling | `exp_single.sbatch` | active adapters 1, 8, 32, 100 × 2 rates (GPU slots = 8) |
+| E2 | RQ2: GPU adapter slots | `exp_single.sbatch` | `--max-loras` 2, 8, 16 (32 adapters, replays the E1 trace) |
+| E3 | RQ4 baseline: skew | `exp_single.sbatch` | uniform vs Zipf, 1 replica |
+| E4 | RQ3/RQ4/H2: routing | `exp_routing.sbatch` | random / round-robin / aware × uniform / Zipf, 2 replicas |
+| E5 | H3: trained vs random | `exp_single.sbatch` | 3 trained vs 3 random adapters, identical trace |
+
+Every run records one row per request with TTFT, end-to-end latency, tokens, replica and an estimated adapter swap.
+
+**Adapter swaps are estimated.** vLLM does not report per request whether it had to load an adapter. The router keeps a shadow LRU of each replica's `max_loras` GPU slots in Redis. Because vLLM reorders requests when batching, this is an estimate, and the report should call it one.
+
+## Runbook (2 days)
+
+Check partition names first with `sinfo -s`. The scripts assume `atesting_a100` (GPU, MIG slice, 1 h), `atesting` (CPU) and QOS `testing`. If yours differ, edit the `#SBATCH` lines.
+
+### Day 1
+
+```bash
+# 0. Put the repo on Alpine (projects space), e.g.
+cd /projects/$USER && git clone <your-repo-url> lorafleet && cd lorafleet
+
+# 1. One-time setup on a compile node (about 30-45 min; the vLLM image pull is the slow part)
+acompile --ntasks=4 --time=02:00:00
+bash scripts/setup_alpine.sh
+exit
+
+# 2. Smoke test on CPU with mock backends (about 10 min, no GPU).
+#    It proves Kafka, Redis, router, client, sink, scraper and Spark all work on Alpine.
+sbatch slurm/smoke_cpu.sbatch
+tail -f lf-smoke-*.out        # expect "[client] done: ok=..." for 6 runs, then a Spark table
+
+# 3. Adapters: 100 random + 3 trained (about 15-20 min)
+sbatch slurm/prep_adapters.sbatch
+
+# 4. GPU experiments (each fits in the 1-hour testing limit)
+sbatch slurm/exp_single.sbatch      # E1, E3, E5, E2
+sbatch slurm/exp_routing.sbatch     # E4
+```
+
+While the GPU jobs queue, prepare the Kubernetes demo on your laptop (below).
+
+### Day 2
+- Look at `$LF_DATA/store/analysis/summary.csv` and `charts/*.png` (`LF_DATA=/scratch/alpine/$USER/lorafleet`). Copy them to your laptop with `scp` or OnDemand.
+- If a run looks saturated (p95 in the tens of seconds, rising through the run), lower the rate and re-submit, for example `RATE=8 RATES="4 8" sbatch slurm/exp_single.sbatch`. Charts keep only the latest job for each configuration.
+- Build the slides and report from the charts. Record the demo video: Kubernetes demo plus `tail -f` of an Alpine run.
+
+### Useful knobs (environment variables at `sbatch` time)
+`RATE`, `RATES`, `DURATION` (s per run, default 60), `MAX_LORAS`, `E1_COUNTS`, `E2_SLOTS`, `N_MID`, `GPU_MEM`, `MAX_TOKENS`.
+For 2 full A100s in E4: `sbatch --partition=aa100 --qos=normal --gres=gpu:2 --time=01:00:00 slurm/exp_routing.sbatch`. Each replica then gets its own GPU, and the rate doubles.
+
+## Containers
+- **Kafka, Redis and vLLM** always run as Apptainer containers pulled from Docker Hub images.
+- **LoRAFleet services** run from `lorafleet.sif` if it exists, otherwise from the conda env. To use the container, which is better for the "containers" requirement:
+  ```bash
+  # laptop (on Apple Silicon this must be built for amd64)
+  docker buildx build --platform linux/amd64 -t <dockerhub-user>/lorafleet:latest -f docker/Dockerfile --push .
+  # Alpine
+  source config.sh && apptainer pull $SIF_DIR/lorafleet.sif docker://<dockerhub-user>/lorafleet:latest
+  ```
+
+## Kubernetes demo (laptop, CPU only)
+```bash
+minikube start --cpus 4 --memory 6g
+minikube image build -t lorafleet:latest -f docker/Dockerfile .
+kubectl apply -f k8s/lorafleet.yaml
+kubectl -n lorafleet wait --for=condition=available deploy --all --timeout=180s
+kubectl apply -f k8s/experiment-job.yaml
+kubectl -n lorafleet logs -f job/experiment       # runs 3 policies × 2 traffic shapes, prints Spark summary
+kubectl -n lorafleet port-forward svc/router 8000:8000 &
+curl -s localhost:8000/stats | python -m json.tool  # live Redis registry: hot adapters per replica
+```
+The same flow without Kubernetes: `docker compose up -d --build redis kafka mock0 mock1 router && docker compose run --rm experiment`.
+
+## Troubleshooting
+- **Kafka will not start inside Apptainer:** read `$LF_DATA/runs/<jobid>/logs/kafka.log`. As a last resort, `LF_NO_KAFKA=1 sbatch ...` uses a file-backed bus so you still get results. Say so in the report.
+- **vLLM fails at startup:** read `logs/vllm0-ml*.log`. Check `apptainer exec $SIF_DIR/vllm.sif vllm serve --help | grep lora` for the flag names in your image.
+- **Out of GPU memory on the MIG slice with 2 replicas:** lower `GPU_MEM` (for example `0.35`), or `--max-model-len` in `common.sh`.
+- Every job writes all service logs to `$LF_DATA/runs/<jobid>/logs/`.

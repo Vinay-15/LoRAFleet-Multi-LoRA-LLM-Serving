@@ -1,0 +1,59 @@
+# Laptop run of the whole system against 2 mock vLLM replicas (no GPU).
+#   docker compose up -d --build redis kafka mock0 mock1 router
+#   docker compose run --rm experiment
+#   docker compose down
+x-app: &app
+  build: { context: ., dockerfile: docker/Dockerfile }
+  image: lorafleet:latest
+  environment: &env
+    REDIS_URL: redis://redis:6379/0
+    KAFKA_BOOTSTRAP: kafka:9092
+
+services:
+  redis:
+    image: redis:7.2
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+  mock0:
+    <<: *app
+    command: python -m lorafleet.mockvllm
+    environment: { PORT: "8000", MAX_LORAS: "8" }
+  mock1:
+    <<: *app
+    command: python -m lorafleet.mockvllm
+    environment: { PORT: "8000", MAX_LORAS: "8" }
+  router:
+    <<: *app
+    command: python -m lorafleet.router
+    environment:
+      <<: *env
+      REPLICAS: http://mock0:8000,http://mock1:8000
+      MAX_LORAS: "8"
+      PORT: "8000"
+    ports: ["8000:8000"]
+    depends_on: [redis, mock0, mock1]
+  experiment:
+    <<: *app
+    profiles: ["run"]
+    depends_on: [router, kafka]
+    volumes: ["./data:/app/data"]
+    entrypoint: ["bash", "/app/scripts/k8s_experiment.sh"]
+    environment:
+      <<: *env
+      ROUTER: http://router:8000
+      REPLICA_URLS: http://mock0:8000,http://mock1:8000
+      OUT: /app/data
+    # same script the Kubernetes Job runs

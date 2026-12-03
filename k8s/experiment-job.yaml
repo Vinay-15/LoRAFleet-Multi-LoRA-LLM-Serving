@@ -1,0 +1,27 @@
+# Runs the demo experiment inside the cluster: trace -> Kafka -> client -> router -> mocks
+# -> results topic -> Parquet -> Spark summary. Re-run: kubectl -n lorafleet delete job experiment
+apiVersion: batch/v1
+kind: Job
+metadata: { name: experiment, namespace: lorafleet }
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: experiment
+          image: lorafleet:latest
+          imagePullPolicy: IfNotPresent
+          command: ["bash", "/app/scripts/k8s_experiment.sh"]
+          env:
+            - { name: KAFKA_BOOTSTRAP, value: "kafka:9092" }
+            - { name: REDIS_URL, value: "redis://redis:6379/0" }
+            - { name: ROUTER, value: "http://router:8000" }
+            - { name: REPLICA_URLS, value: "http://mock0:8000,http://mock1:8000" }
+            - { name: OUT, value: "/data" }
+            - { name: DURATION, value: "30" }
+          volumeMounts: [{ name: data, mountPath: /data }]
+          resources: { requests: { cpu: "1", memory: "1Gi" } }
+      volumes:
+        - name: data
+          emptyDir: {}

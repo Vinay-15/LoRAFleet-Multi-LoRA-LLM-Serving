@@ -1,0 +1,4 @@
+data/
+bus/
+__pycache__/
+*.out
