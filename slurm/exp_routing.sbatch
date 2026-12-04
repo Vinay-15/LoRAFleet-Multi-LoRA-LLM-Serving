@@ -31,7 +31,8 @@ echo "[lf] E4: shared_gpu=$SHARED mem=$MEM rate=$RATE_E4"
 start_redis
 start_kafka
 start_vllm 0 "$P0" "$MEM" "$ML" "$D0"
-start_vllm 1 "$P1" "$MEM" "$ML" "$D1"
+MEM1=$MEM; [ "$SHARED" = 1 ] && MEM1=${GPU_MEM1:-$MEM}   # shared GPU: replica 1 budget includes replica 0
+start_vllm 1 "$P1" "$MEM1" "$ML" "$D1"
 start_router "$ML" "$URLS"
 
 for dist in uniform zipf; do
