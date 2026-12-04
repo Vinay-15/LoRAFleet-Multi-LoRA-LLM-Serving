@@ -8,7 +8,7 @@ lf_setup() {
   RUN_DIR=$LF_DATA/runs/$JOB
   mkdir -p "$RUN_DIR/logs" "$RUN_DIR/traces" "$OUT"
   local num=${JOB//[!0-9]/}
-  BASE_PORT=$((20000 + (${num:-0} % 400) * 100))
+  BASE_PORT=${LF_PORT_BASE:-$((20000 + (${num:-0} % 400) * 100))}   # LF_PORT_BASE overrides
   REDIS_PORT=$BASE_PORT; KAFKA_PORT=$((BASE_PORT + 1)); KAFKA_CTRL_PORT=$((BASE_PORT + 2))
   ROUTER_PORT=$((BASE_PORT + 3)); REPLICA_PORT0=$((BASE_PORT + 10))
   export REDIS_URL=redis://127.0.0.1:$REDIS_PORT/0
@@ -52,7 +52,7 @@ start_redis() {
   apptainer exec --bind "$RUN_DIR" "$SIF_DIR/redis.sif" redis-server --port "$REDIS_PORT" --bind 127.0.0.1 \
     --save "" --appendonly no --dir "$RUN_DIR" > "$RUN_DIR/logs/redis.log" 2>&1 &
   PIDS+=($!)
-  wait_port "$REDIS_PORT" 60
+  wait_port "$REDIS_PORT" 60 || { echo "[lf] redis failed to start:"; tail -20 "$RUN_DIR/logs/redis.log"; return 1; }
   echo "[lf] redis up on $REDIS_PORT"
 }
 

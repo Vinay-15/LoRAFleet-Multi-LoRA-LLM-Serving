@@ -4,6 +4,7 @@
 #   bash scripts/demo_live.sh
 # Brings the system up one component at a time, sends a request, replays one Kafka trace under
 # each routing policy, runs Spark, then keeps everything running until you press Enter.
+export LF_ROOT=$(pwd) USER=${USER:-$(id -un)}
 source "$(pwd)/config.sh"
 export OUT=$LF_DATA/demo-store            # kept apart from the experiment results
 export DURATION=${DURATION:-30} WARMUP=${WARMUP:-5}
@@ -25,7 +26,7 @@ $REDIS_CLI ping
 
 step "2/8  Two vLLM replicas of Qwen2.5-1.5B-Instruct sharing one GPU, LoRA enabled"
 start_vllm 0 "$P0" "${GPU_MEM:-0.40}" "${MAX_LORAS:-8}" || exit 1
-start_vllm 1 "$P1" "${GPU_MEM1:-${GPU_MEM:-0.40}}" "${MAX_LORAS:-8}" || exit 1
+start_vllm 1 "$P1" "${GPU_MEM1:-0.80}" "${MAX_LORAS:-8}" || exit 1
 nvidia-smi 2>/dev/null | grep -E "MiB|MIG|A100" | head -8
 curl -s "http://127.0.0.1:$P0/v1/models" | python3 -c "import json,sys; ids=[m['id'] for m in json.load(sys.stdin)['data']]; print(len(ids)-1, 'LoRA adapters registered on replica 0, e.g.', [i for i in ids if not i.startswith('rand')][:4], ids[-1])"
 
