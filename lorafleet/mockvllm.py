@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 BASE = os.environ.get("BASE_MODEL", "Qwen/Qwen2.5-1.5B-Instruct")
 MAX_LORAS = int(os.environ.get("MAX_LORAS", "8"))
 N_ADAPTERS = int(os.environ.get("N_ADAPTERS", "100"))
-EXTRA = [a for a in os.environ.get("EXTRA_ADAPTERS", "sql,summ,math").split(",") if a]
+EXTRA = [a for a in os.environ.get("EXTRA_ADAPTERS", "customer_support,text_to_sql,test_adapter").split(",") if a]
 LOAD_MS = float(os.environ.get("LOAD_MS", "30"))
 PREFILL_MS = float(os.environ.get("PREFILL_MS", "15"))
 TPOT_MS = float(os.environ.get("TPOT_MS", "8"))

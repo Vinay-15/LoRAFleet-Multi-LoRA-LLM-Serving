@@ -13,7 +13,7 @@ from datasets import load_dataset
 from peft import LoraConfig, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj"]
+TARGETS = ["q_proj", "v_proj"]  # same as the team adapters
 
 TASKS = {
     "sql": ("b-mc2/sql-create-context", None, "train",

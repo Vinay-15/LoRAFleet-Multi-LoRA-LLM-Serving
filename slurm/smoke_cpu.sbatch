@@ -7,6 +7,8 @@
 #SBATCH --output=lf-smoke-%j.out
 # No GPU: the whole pipeline (Kafka, Redis, router, client, sink, scraper, Spark) against 2 mock vLLM
 # replicas. Run this first: it proves the containers and Kafka work before you spend GPU time.
+# If the atesting partition is not available to you, run it on the MIG slice instead:
+#   sbatch --partition=aa100 --qos=gpu-testing --gres=gpu:a100_3g.20gb:1 slurm/smoke_cpu.sbatch
 source "$SLURM_SUBMIT_DIR/config.sh"
 export OUT=$LF_DATA/smoke-store
 source "$LF_ROOT/slurm/common.sh"

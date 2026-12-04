@@ -16,7 +16,7 @@ tracegen ──▶ Kafka trace.<id> ──▶ client ──▶ router ──▶ 
 | Component | Technology | Where in the repo |
 |---|---|---|
 | Serving | vLLM with `--enable-lora`, Apptainer `--nv` | `slurm/common.sh: start_vllm` |
-| Adapters | PEFT LoRA rank 16 (100 random + 3 trained) | `adapters/` |
+| Adapters | PEFT LoRA rank 16 on q/v: the team's trained `customer_support` + `text_to_sql`, plus 100 random adapters cloned from `test_adapter`'s layout | `adapters/` |
 | Router | FastAPI, policies `aware`, `round_robin`, `random` | `lorafleet/router.py` |
 | Registry and live metrics | Redis | router + client |
 | Request and result streams | Kafka (KRaft, single broker) | `lorafleet/bus.py`, `tracegen.py`, `client.py`, `sink.py` |
@@ -32,7 +32,7 @@ tracegen ──▶ Kafka trace.<id> ──▶ client ──▶ router ──▶ 
 | E2 | RQ2: GPU adapter slots | `exp_single.sbatch` | `--max-loras` 2, 8, 16 (32 adapters, replays the E1 trace) |
 | E3 | RQ4 baseline: skew | `exp_single.sbatch` | uniform vs Zipf, 1 replica |
 | E4 | RQ3/RQ4/H2: routing | `exp_routing.sbatch` | random / round-robin / aware × uniform / Zipf, 2 replicas |
-| E5 | H3: trained vs random | `exp_single.sbatch` | 3 trained vs 3 random adapters, identical trace |
+| E5 | H3: trained vs random | `exp_single.sbatch` | 2 trained (customer_support, text_to_sql) vs 2 random adapters, identical trace |
 
 Every run records one row per request with TTFT, end-to-end latency, tokens, replica and an estimated adapter swap.
 
@@ -40,7 +40,7 @@ Every run records one row per request with TTFT, end-to-end latency, tokens, rep
 
 ## Runbook (2 days)
 
-Check partition names first with `sinfo -s`. The scripts assume `atesting_a100` (GPU, MIG slice, 1 h), `atesting` (CPU) and QOS `testing`. If yours differ, edit the `#SBATCH` lines.
+GPU jobs use the settings the team already ran successfully on Alpine: `--partition=aa100 --qos=gpu-testing --gres=gpu:a100_3g.20gb:1` (20 GB MIG slice, 1 h). The CPU smoke test uses `--partition=atesting --qos=testing`; the header of `slurm/smoke_cpu.sbatch` has a MIG fallback if that partition isn't available to you. Run `module load slurm/alpine` on the login node before `sbatch`.
 
 ### Day 1
 
@@ -48,18 +48,17 @@ Check partition names first with `sinfo -s`. The scripts assume `atesting_a100` 
 # 0. Put the repo on Alpine (projects space), e.g.
 cd /projects/$USER && git clone <your-repo-url> lorafleet && cd lorafleet
 
-# 1. One-time setup on a compile node (about 30-45 min; the vLLM image pull is the slow part)
+# 1. Set EXISTING_MODEL_DIR in config.sh to your Qwen2.5-1.5B-Instruct folder (read-only use)
+# 2. One-time setup on a compile node (about 30-45 min; the vLLM image pull is the slow part).
+#    It also installs the adapters: the team's trained ones + 100 random ones (no GPU, no training).
 acompile --ntasks=4 --time=02:00:00
 bash scripts/setup_alpine.sh
 exit
 
-# 2. Smoke test on CPU with mock backends (about 10 min, no GPU).
+# 3. Smoke test on CPU with mock backends (about 10 min, no GPU).
 #    It proves Kafka, Redis, router, client, sink, scraper and Spark all work on Alpine.
 sbatch slurm/smoke_cpu.sbatch
 tail -f lf-smoke-*.out        # expect "[client] done: ok=..." for 6 runs, then a Spark table
-
-# 3. Adapters: 100 random + 3 trained (about 15-20 min)
-sbatch slurm/prep_adapters.sbatch
 
 # 4. GPU experiments (each fits in the 1-hour testing limit)
 sbatch slurm/exp_single.sbatch      # E1, E3, E5, E2
@@ -76,6 +75,9 @@ While the GPU jobs queue, prepare the Kubernetes demo on your laptop (below).
 ### Useful knobs (environment variables at `sbatch` time)
 `RATE`, `RATES`, `DURATION` (s per run, default 60), `MAX_LORAS`, `E1_COUNTS`, `E2_SLOTS`, `N_MID`, `GPU_MEM`, `MAX_TOKENS`.
 For 2 full A100s in E4: `sbatch --partition=aa100 --qos=normal --gres=gpu:2 --time=01:00:00 slurm/exp_routing.sbatch`. Each replica then gets its own GPU, and the rate doubles.
+
+## Adapters
+`adapters/trained/` holds the team's adapters from github.com/shivanibhinge/DCSC_Project (`shared_adapters/`). They were trained with 10 optimizer steps on Bitext customer support and sql-create-context, and `test_adapter` is untrained. They validate the pipeline but don't claim task accuracy. `scripts/prep_adapters.sh` copies them to `$ADAPTER_DIR` and creates `rand-000`…`rand-099` with the same tensor layout (rank 16, q_proj/v_proj, fp32), so E5 compares like with like. Retraining is optional: run `INSTALL_TRAIN=1 bash scripts/setup_alpine.sh`, then `adapters/train_adapter.py` on a GPU.
 
 ## Containers
 - **Kafka, Redis and vLLM** always run as Apptainer containers pulled from Docker Hub images.

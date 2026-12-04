@@ -1,13 +1,14 @@
 #!/bin/bash
 #SBATCH --job-name=lf-single
-#SBATCH --partition=atesting_a100
-#SBATCH --qos=testing
-#SBATCH --gres=gpu:1
-#SBATCH --ntasks=8
+#SBATCH --partition=aa100
+#SBATCH --qos=gpu-testing
+#SBATCH --gres=gpu:a100_3g.20gb:1
+#SBATCH --nodes=1
+#SBATCH --ntasks=10
 #SBATCH --time=01:00:00
 #SBATCH --output=lf-single-%j.out
 # Single replica: E1 (adapter scaling), E3 (skewed traffic), E5 (trained vs random), E2 (GPU slots).
-# Fits in the 1-hour testing limit. For a full A100 use: --partition=aa100 --qos=normal
+# Fits in the 1-hour gpu-testing limit on a 20 GB MIG slice. For a full A100: sbatch --qos=normal --gres=gpu:1 ...
 source "$SLURM_SUBMIT_DIR/config.sh"
 source "$LF_ROOT/slurm/common.sh"
 lf_setup
@@ -41,12 +42,12 @@ tid=e3-zipf-n$N_MID-r$RATE
 gen_trace "$tid" --n-adapters "$N_MID" --rate "$RATE" --dist zipf
 run_one "$JOB-$tid" "$tid" E3 aware "$R0" n_adapters="$N_MID" rate="$RATE" dist=zipf max_loras="$ML" replicas=1 adapter_kind=random shared_gpu=0
 
-# E5: 3 trained vs 3 random adapters, identical arrivals and prompts (same seed)
-if [ -f "$ADAPTER_DIR/sql/adapter_config.json" ] && [ -f "$ADAPTER_DIR/summ/adapter_config.json" ] && [ -f "$ADAPTER_DIR/math/adapter_config.json" ]; then
-  gen_trace e5-trained-r$RATE --adapters sql,summ,math --rate "$RATE" --seed 11
-  gen_trace e5-random-r$RATE --adapters rand-000,rand-001,rand-002 --rate "$RATE" --seed 11
-  run_one "$JOB-e5-trained" "e5-trained-r$RATE" E5 aware "$R0" n_adapters=3 rate="$RATE" dist=uniform max_loras="$ML" replicas=1 adapter_kind=trained shared_gpu=0
-  run_one "$JOB-e5-random" "e5-random-r$RATE" E5 aware "$R0" n_adapters=3 rate="$RATE" dist=uniform max_loras="$ML" replicas=1 adapter_kind=random shared_gpu=0
+# E5: the team's 2 trained adapters vs 2 random adapters, identical arrivals and prompts (same seed)
+if [ -f "$ADAPTER_DIR/customer_support/adapter_config.json" ] && [ -f "$ADAPTER_DIR/text_to_sql/adapter_config.json" ]; then
+  gen_trace e5-trained-r$RATE --adapters customer_support,text_to_sql --rate "$RATE" --seed 11
+  gen_trace e5-random-r$RATE --adapters rand-000,rand-001 --rate "$RATE" --seed 11
+  run_one "$JOB-e5-trained" "e5-trained-r$RATE" E5 aware "$R0" n_adapters=2 rate="$RATE" dist=uniform max_loras="$ML" replicas=1 adapter_kind=trained shared_gpu=0
+  run_one "$JOB-e5-random" "e5-random-r$RATE" E5 aware "$R0" n_adapters=2 rate="$RATE" dist=uniform max_loras="$ML" replicas=1 adapter_kind=random shared_gpu=0
 else
   echo "[lf] trained adapters not found in $ADAPTER_DIR; skipping E5"
 fi

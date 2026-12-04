@@ -24,8 +24,15 @@ MATH = [
     "There are 120 students. 45% play soccer, 30% play basketball and 10% play both. How many play neither? Solve step by step.",
 ]
 
+SUPPORT = [
+    "How can I cancel an order that I placed yesterday?",
+    "I was charged twice for the same purchase. What should I do to get a refund?",
+    "My package shows as delivered but I never received it. Can you help me track it down?",
+    "How do I change the shipping address on an order that has not shipped yet?",
+]
+
 GENERAL_PREFIX = (
     "You are a helpful assistant for an internal analytics team. Answer precisely and keep the reasoning short. "
 )
 
-POOL = [p for p in SQL + SUMMARY + MATH] + [GENERAL_PREFIX * 4 + p for p in SQL + SUMMARY + MATH]
+POOL = [p for p in SQL + SUMMARY + MATH + SUPPORT] + [GENERAL_PREFIX * 4 + p for p in SQL + SUMMARY + MATH + SUPPORT]

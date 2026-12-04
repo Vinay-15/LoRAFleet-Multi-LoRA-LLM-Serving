@@ -1,14 +1,15 @@
 #!/bin/bash
 #SBATCH --job-name=lf-routing
-#SBATCH --partition=atesting_a100
-#SBATCH --qos=testing
-#SBATCH --gres=gpu:1
-#SBATCH --ntasks=8
+#SBATCH --partition=aa100
+#SBATCH --qos=gpu-testing
+#SBATCH --gres=gpu:a100_3g.20gb:1
+#SBATCH --nodes=1
+#SBATCH --ntasks=10
 #SBATCH --time=01:00:00
 #SBATCH --output=lf-routing-%j.out
 # E4: 2 vLLM replicas behind the router; random vs round-robin vs adapter-aware, uniform vs Zipf.
 # With 1 GPU (or a MIG slice) both replicas share it (labeled shared_gpu=1).
-# With 2 GPUs (--partition=aa100 --qos=normal --gres=gpu:2) each replica gets its own.
+# With 2 GPUs (sbatch --qos=normal --gres=gpu:2 ...) each replica gets its own.
 source "$SLURM_SUBMIT_DIR/config.sh"
 source "$LF_ROOT/slurm/common.sh"
 lf_setup
