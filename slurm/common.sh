@@ -101,8 +101,14 @@ start_vllm() { # idx port gpu_mem_util max_loras [cuda_device]
   local idx=$1 port=$2 mem=$3 ml=$4 dev=${5:-} cvd=""
   [ -n "$dev" ] && cvd="CUDA_VISIBLE_DEVICES=$dev"
   local mods; mods=$(adapter_modules | tr '\n' ' ')
+  local vcmd
+  if [ -n "${VLLM_BIN:-}" ]; then
+    vcmd="$VLLM_BIN"   # existing install, only executed (nothing is installed into it)
+  else
+    vcmd="apptainer exec --nv --bind $LF_DATA --bind $MODEL_MOUNT:$MODEL_MOUNT:ro $VLLM_SIF_PATH vllm"
+  fi
   echo "[lf] starting vLLM replica $idx on :$port (max_loras=$ml mem=$mem dev=${dev:-default}, $(echo $mods | wc -w) adapters)"
-  env $cvd apptainer exec --nv --bind "$LF_DATA" --bind "$MODEL_DIR:$MODEL_DIR:ro" "$SIF_DIR/vllm.sif" vllm serve "$MODEL_DIR" \
+  env $cvd $vcmd serve "$MODEL_DIR" \
     --host 127.0.0.1 --port "$port" --enable-lora --max-lora-rank 16 --max-loras "$ml" \
     --max-cpu-loras "${MAX_CPU_LORAS:-128}" --gpu-memory-utilization "$mem" --max-model-len 2048 $VLLM_EXTRA_ARGS \
     --lora-modules $mods > "$RUN_DIR/logs/vllm$idx-ml$ml.log" 2>&1 &

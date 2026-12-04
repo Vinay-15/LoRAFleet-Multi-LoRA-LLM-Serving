@@ -76,6 +76,26 @@ While the GPU jobs queue, prepare the Kubernetes demo on your laptop (below).
 `RATE`, `RATES`, `DURATION` (s per run, default 60), `MAX_LORAS`, `E1_COUNTS`, `E2_SLOTS`, `N_MID`, `GPU_MEM`, `MAX_TOKENS`.
 For 2 full A100s in E4: `sbatch --partition=aa100 --qos=normal --gres=gpu:2 --time=01:00:00 slurm/exp_routing.sbatch`. Each replica then gets its own GPU, and the rate doubles.
 
+## Live demo for the video
+`scripts/demo_live.sh` brings the system up one labeled step at a time inside an interactive GPU session:
+1. Redis and Kafka
+2. Two vLLM replicas with 103 adapters
+3. The router and its Redis registry
+4. One real request to `text_to_sql`
+5. One Kafka trace replayed under each routing policy
+6. Kafka topics and a sample result record
+7. Live Redis counters
+8. Spark analysis
+
+Everything stays running until you press Enter. Its results go to `$LF_DATA/demo-store`, separate from the experiment results.
+```bash
+sinteractive --partition=aa100 --qos=gpu-testing --gres=gpu:a100_3g.20gb:1 --nodes=1 --ntasks=10 --time=01:00:00
+cd <repo> && bash scripts/demo_live.sh
+```
+
+## Reusing an existing vLLM install
+Existing Apptainer image: set `VLLM_SIF` in `config.sh` (for example `/projects/$USER/vllm-085.sif`, vLLM 0.8.5). It runs read-only and setup skips the pull. A Hugging Face cache model path (`.../models--Qwen--Qwen2.5-1.5B-Instruct/snapshots/<hash>`) works too: the whole model folder is mounted read-only. Existing conda/pip install: set `VLLM_BIN` in `config.sh` to that install's `vllm` executable (for example `/projects/$USER/<env>/bin/vllm`). LoRAFleet only runs it: nothing is installed into that environment, and every cache goes to `$LF_DATA`. Setup then skips the vLLM image pull. Use a stock vLLM release. If the install is a modified vLLM from another project, leave `VLLM_BIN` empty and use the container.
+
 ## Adapters
 `adapters/trained/` holds the team's adapters from github.com/shivanibhinge/DCSC_Project (`shared_adapters/`). They were trained with 10 optimizer steps on Bitext customer support and sql-create-context, and `test_adapter` is untrained. They validate the pipeline but don't claim task accuracy. `scripts/prep_adapters.sh` copies them to `$ADAPTER_DIR` and creates `rand-000`…`rand-099` with the same tensor layout (rank 16, q_proj/v_proj, fp32), so E5 compares like with like. Retraining is optional: run `INSTALL_TRAIN=1 bash scripts/setup_alpine.sh`, then `adapters/train_adapter.py` on a GPU.
 

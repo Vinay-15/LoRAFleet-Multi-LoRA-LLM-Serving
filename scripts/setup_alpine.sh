@@ -7,7 +7,8 @@ set -eo pipefail
 source "$(pwd)/config.sh"
 mkdir -p "$SIF_DIR" "$ADAPTER_DIR" "$OUT" "$HF_HOME" "$APPTAINER_CACHEDIR" "$APPTAINER_TMPDIR" "$VLLM_CACHE_ROOT" "$CONDA_PKGS_DIRS" "$PIP_CACHE_DIR"
 [ -z "$EXISTING_MODEL_DIR" ] && mkdir -p "$(dirname "$MODEL_DIR")"
-module load anaconda 2>/dev/null || true
+module load miniforge 2>/dev/null || module load anaconda 2>/dev/null || true
+command -v conda >/dev/null || { echo "ERROR: conda not found (try: module avail miniforge)"; exit 1; }
 
 echo "== 1/5 Python env ($ENV_DIR)"
 if [ ! -x "$ENV_DIR/bin/python" ]; then
@@ -20,9 +21,19 @@ fi
 echo "== 2/5 Container images ($SIF_DIR)  (vLLM is large: allow 15-30 min)"
 [ -f "$SIF_DIR/redis.sif" ] || apptainer pull "$SIF_DIR/redis.sif" "$REDIS_IMAGE"
 [ -f "$SIF_DIR/kafka.sif" ] || apptainer pull "$SIF_DIR/kafka.sif" "$KAFKA_IMAGE"
-[ -f "$SIF_DIR/vllm.sif" ] || apptainer pull "$SIF_DIR/vllm.sif" "$VLLM_IMAGE"
+if [ -n "$VLLM_BIN" ]; then
+  echo "   using existing vLLM: $VLLM_BIN (read-only use, no image pull)"
+  "$VLLM_BIN" --version || { echo "   ERROR: VLLM_BIN does not run; fix it in config.sh"; exit 1; }
+else
+  if [ -n "$VLLM_SIF" ]; then
+    [ -f "$VLLM_SIF" ] || { echo "   ERROR: VLLM_SIF=$VLLM_SIF not found; fix it in config.sh"; exit 1; }
+    echo "   using existing vLLM image: $VLLM_SIF (read-only, no pull)"
+  else
+    [ -f "$SIF_DIR/vllm.sif" ] || apptainer pull "$SIF_DIR/vllm.sif" "$VLLM_IMAGE"
+  fi
+fi
 if [ -n "$LF_IMAGE" ] && [ ! -f "$SIF_DIR/lorafleet.sif" ]; then apptainer pull "$SIF_DIR/lorafleet.sif" "$LF_IMAGE"; fi
-apptainer exec "$SIF_DIR/vllm.sif" vllm --version || true
+[ -z "$VLLM_BIN" ] && { apptainer exec "$VLLM_SIF_PATH" vllm --version || true; }
 
 echo "== 3/5 Base model: $MODEL_DIR"
 if [ -f "$MODEL_DIR/config.json" ]; then
