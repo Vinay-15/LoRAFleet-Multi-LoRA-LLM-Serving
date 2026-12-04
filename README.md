@@ -93,6 +93,22 @@ sinteractive --partition=aa100 --qos=gpu-testing --gres=gpu:a100_3g.20gb:1 --nod
 cd <repo> && bash scripts/demo_live.sh
 ```
 
+## Watching a running job
+From a second terminal, attach to the job's node and start the live monitor:
+```bash
+squeue -u $USER                                   # find the JOBID
+srun --jobid=<JOBID> --overlap --pty bash -l
+cd <repo> && bash scripts/watch.sh <JOBID>
+```
+It refreshes every 2 s and shows:
+- GPU memory and utilization
+- each replica's running and waiting requests, KV-cache use, and the adapters in the current batch
+- the router's in-flight count and the adapters it believes are on each GPU
+- Redis counters per run
+- the client's latest lines
+
+All service logs are in `$LF_DATA/runs/<JOBID>/logs/`.
+
 ## Reusing an existing vLLM install
 Existing Apptainer image: set `VLLM_SIF` in `config.sh` (for example `/projects/$USER/vllm-085.sif`, vLLM 0.8.5). It runs read-only and setup skips the pull. A Hugging Face cache model path (`.../models--Qwen--Qwen2.5-1.5B-Instruct/snapshots/<hash>`) works too: the whole model folder is mounted read-only. Existing conda/pip install: set `VLLM_BIN` in `config.sh` to that install's `vllm` executable (for example `/projects/$USER/<env>/bin/vllm`). LoRAFleet only runs it: nothing is installed into that environment, and every cache goes to `$LF_DATA`. Setup then skips the vLLM image pull. Use a stock vLLM release. If the install is a modified vLLM from another project, leave `VLLM_BIN` empty and use the container.
 

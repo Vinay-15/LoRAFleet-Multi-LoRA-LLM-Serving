@@ -10,7 +10,7 @@ export VLLM_IMAGE=${VLLM_IMAGE:-docker://vllm/vllm-openai:v0.32.0}  # same vLLM 
 export VLLM_BIN=${VLLM_BIN:-}
 # Optional: an existing vLLM Apptainer image to run read-only, e.g. /projects/$USER/vllm-085.sif
 # (it is only executed, never modified). Empty = pull a fresh image to $SIF_DIR/vllm.sif.
-export VLLM_SIF=${VLLM_SIF:-/projects/viko1211/vllm-085.sif}
+export VLLM_SIF=${VLLM_SIF:-}
 export VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1
 export VLLM_EXTRA_ARGS=${VLLM_EXTRA_ARGS:---enforce-eager}         # proven on the 20 GB MIG slice; saves memory with 2 replicas
 export KAFKA_IMAGE=${KAFKA_IMAGE:-docker://apache/kafka:3.8.0}
@@ -20,7 +20,7 @@ export BASE_MODEL_ID=${BASE_MODEL_ID:-Qwen/Qwen2.5-1.5B-Instruct}
 
 # Your existing model folder (the one with config.json + *.safetensors). LoRAFleet only READS it.
 # Leave empty to download a fresh copy into $LF_DATA/models instead.
-export EXISTING_MODEL_DIR=${EXISTING_MODEL_DIR:-/projects/viko1211/hf/hub/models--Qwen--Qwen2.5-1.5B-Instruct/snapshots/989aa7980e4cf806f80c7fef2b1adb7bc71aa306}
+export EXISTING_MODEL_DIR=${EXISTING_MODEL_DIR:-}
 
 # Derived paths
 export SIF_DIR=$LF_DATA/sif
