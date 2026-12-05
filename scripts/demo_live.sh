@@ -35,12 +35,8 @@ start_router "${MAX_LORAS:-8}" "$URLS" || exit 1
 echo "registered adapters per replica (Redis):"
 for i in 0 1; do echo "  replica $i: $($REDIS_CLI scard replica:$i:registered)"; done
 
-step "4/8  One request through the router to the trained text_to_sql adapter"
-curl -s -D /tmp/lf-demo-headers.$$ "http://127.0.0.1:$ROUTER_PORT/v1/completions" -H 'Content-Type: application/json' \
-  -H "x-run-id: demo-single" -d '{"model": "text_to_sql", "max_tokens": 60, "temperature": 0,
-  "prompt": "Schema: CREATE TABLE employees (name VARCHAR, salary INTEGER)\nQuestion: List employees earning more than 50000.\nSQL:"}' \
-  | python3 -c "import json,sys; r=json.load(sys.stdin); print('response:', r['choices'][0]['text'].strip()[:300])"
-grep -i -E "x-replica|x-est-miss" /tmp/lf-demo-headers.$$; rm -f /tmp/lf-demo-headers.$$
+step "4/8  Same base model, different adapters: base vs trained text_to_sql / customer_support"
+python3 "$LF_ROOT/scripts/ask_adapters.py" --router "http://127.0.0.1:$ROUTER_PORT"
 
 step "5/8  Seeded trace -> Kafka, replayed once per routing policy ($N adapters, Zipf, $RATE req/s, ${DURATION}s)"
 gen_trace demo-zipf --n-adapters "$N" --rate "$RATE" --dist zipf
